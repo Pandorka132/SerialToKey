@@ -225,20 +225,21 @@ fn build_ui(app: &Application, start_minimized: bool) {
         root.append(&status_for_autostart);
 
         let config_for_autostart = config.clone();
+        let status_for_toggle = status_for_autostart.clone();
         start_with_windows.connect_toggled(move |check| {
             let enabled = check.is_active();
             match platform::windows::set_autostart(enabled) {
                 Ok(()) => {
                     config_for_autostart.borrow_mut().start_with_windows = enabled;
                     save_config(&config_for_autostart.borrow());
-                    status_for_autostart.set_text(if enabled {
+                    status_for_toggle.set_text(if enabled {
                         "Automatikus indítás bekapcsolva."
                     } else {
                         "Automatikus indítás kikapcsolva."
                     });
                 }
                 Err(error) => {
-                    status_for_autostart.set_text(&error);
+                    status_for_toggle.set_text(&error);
                     check.set_active(!enabled);
                 }
             }
