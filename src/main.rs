@@ -226,9 +226,10 @@ fn build_ui(app: &Application, start_minimized: bool) {
     root.append(&auto_connect);
 
     #[cfg(windows)]
+    let start_with_windows = CheckButton::with_label(i18n::text(*language.borrow(), "autostart"));
+
+    #[cfg(windows)]
     {
-        let start_with_windows =
-            CheckButton::with_label(i18n::text(*language.borrow(), "autostart"));
         start_with_windows.set_active(config.borrow().start_with_windows);
         root.append(&start_with_windows);
 
