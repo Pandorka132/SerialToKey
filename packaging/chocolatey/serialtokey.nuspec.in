@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>serialtokey</id>
+    <version>__VERSION__</version>
+    <title>SerialToKey</title>
+    <authors>Pandorka132</authors>
+    <owners>Pandorka132</owners>
+    <projectUrl>https://github.com/Pandorka132/SerialToKey</projectUrl>
+    <packageSourceUrl>https://github.com/Pandorka132/SerialToKey/tree/main/packaging/chocolatey</packageSourceUrl>
+    <licenseUrl>https://github.com/Pandorka132/SerialToKey/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <description>Cross-platform serial barcode scanner to keyboard wedge. Windows installer with bundled GTK4 runtime.</description>
+    <summary>Serial barcode scanner to keyboard wedge</summary>
+    <tags>serial barcode scanner keyboard wedge datalogic</tags>
+    <releaseNotes>https://github.com/Pandorka132/SerialToKey/releases/tag/v__VERSION__</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

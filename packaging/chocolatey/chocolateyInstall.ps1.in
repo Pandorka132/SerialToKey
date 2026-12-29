@@ -1,0 +1,13 @@
+$ErrorActionPreference = 'Stop'
+
+$packageArgs = @{
+    packageName    = 'serialtokey'
+    fileType       = 'exe'
+    url64bit       = 'https://github.com/Pandorka132/SerialToKey/releases/download/v__VERSION__/SerialToKey-Setup.exe'
+    checksum64     = '__SHA256__'
+    checksumType64 = 'sha256'
+    silentArgs     = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
+    validExitCodes = @(0, 1641, 3010)
+}
+
+Install-ChocolateyPackage @packageArgs

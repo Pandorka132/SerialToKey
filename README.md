@@ -35,6 +35,16 @@ On X11, Enigo uses its native X11 backend.
 
 Download and run **SerialToKey-Setup.exe** from the latest [GitHub Release](https://github.com/Pandorka132/SerialToKey/releases/latest). The installer places the application under your user profile, bundles GTK4 and its runtime DLLs, creates a Start menu shortcut, and does not require administrator privileges. The application starts without a Command Prompt window.
 
+Alternatively, install and manage SerialToKey with [Chocolatey](https://community.chocolatey.org/packages/serialtokey) from an elevated PowerShell:
+
+```powershell
+choco install serialtokey -y
+choco upgrade serialtokey -y
+choco uninstall serialtokey -y
+```
+
+Each versioned GitHub Release automatically builds and submits a checksum-pinned Chocolatey package. New community packages and updates are subject to Chocolatey moderation. The Chocolatey package uses the same per-user Inno Setup installation and preserves the application's settings during upgrades.
+
 On Windows, closing the main window hides SerialToKey in the system tray. Use the tray menu to reopen it, check for updates, or exit. In the application, enable **Indítás a Windowszal** to start it minimized to the tray after sign-in. **Automatikus csatlakozás induláskor** reconnects to the saved COM port as well.
 
 The tray menu's **Frissítések keresése** action checks GitHub Releases. When a newer version is available, SerialToKey downloads the installer, verifies its published SHA-256 checksum, asks for confirmation, and runs the installer to update the existing installation. Settings are kept across updates.
