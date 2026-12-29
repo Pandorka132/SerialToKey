@@ -569,6 +569,7 @@ fn build_ui(app: &Application, start_minimized: bool) {
                 if event.id == show_id {
                     window_for_tray.present();
                 } else if event.id == update_id {
+                    window_for_tray.present();
                     let tx = tx_for_update.clone();
                     thread::spawn(move || {
                         let result = platform::windows::check_for_update();
