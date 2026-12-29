@@ -47,7 +47,7 @@ Each versioned GitHub Release automatically builds and submits a checksum-pinned
 
 On Windows, closing the main window hides SerialToKey in the system tray. Use the tray menu to reopen it, check for updates, or exit. In the application, enable **Indítás a Windowszal** to start it minimized to the tray after sign-in. **Automatikus csatlakozás induláskor** reconnects to the saved COM port as well.
 
-The tray menu's **Frissítések keresése** action checks GitHub Releases. When a newer version is available, SerialToKey downloads the installer, verifies its published SHA-256 checksum, asks for confirmation, and runs the installer to update the existing installation. Settings are kept across updates.
+The tray menu's **Frissítések keresése** action runs `choco upgrade serialtokey -y` with a Windows administrator approval prompt. Chocolatey checks the package feed and installs an update when one is available. The Chocolatey package runs the SHA-256-pinned GitHub Release installer; settings are kept across updates. This update action requires Chocolatey to be installed.
 
 ## Windows build from source
 

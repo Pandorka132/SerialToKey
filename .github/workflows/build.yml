@@ -172,8 +172,11 @@ jobs:
           $checksum = $Matches[1].ToLowerInvariant()
           python packaging/chocolatey/prepare_package.py --version $version --sha256 $checksum --output-dir release-assets/chocolatey-source
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          choco pack release-assets/chocolatey-source/serialtokey.nuspec --outputdirectory release-assets
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location release-assets/chocolatey-source
+          choco pack serialtokey.nuspec --outputdirectory ..
+          $packExitCode = $LASTEXITCODE
+          Pop-Location
+          if ($packExitCode -ne 0) { exit $packExitCode }
       - name: Publish Chocolatey package
         shell: pwsh
         env:

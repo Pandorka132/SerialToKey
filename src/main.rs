@@ -13,8 +13,6 @@ use serialport::{DataBits, FlowControl, Parity, SerialPort, StopBits};
 use std::cell::RefCell;
 use std::io::ErrorKind;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-#[cfg(windows)]
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
@@ -99,9 +97,7 @@ enum WorkerEvent {
     Status(String),
     Scan(String),
     #[cfg(windows)]
-    UpdateCheck(Result<Option<platform::windows::UpdateInfo>, String>),
-    #[cfg(windows)]
-    UpdateDownloaded(Result<PathBuf, String>),
+    UpdateFinished(Result<(), String>),
 }
 
 fn main() {
@@ -436,14 +432,6 @@ fn build_ui(app: &Application, start_minimized: bool) {
         let history = history.clone();
         let connect_button = connect_button.clone();
         let disconnect_button = disconnect_button.clone();
-        #[cfg(windows)]
-        let window_for_updates = window.clone();
-        #[cfg(windows)]
-        let app_for_updates = app.clone();
-        #[cfg(windows)]
-        let command_tx_for_updates = command_tx.clone();
-        #[cfg(windows)]
-        let update_result_tx = event_tx.clone();
         glib::timeout_add_local(Duration::from_millis(80), move || {
             loop {
                 match event_rx.try_recv() {
@@ -468,59 +456,8 @@ fn build_ui(app: &Application, start_minimized: bool) {
                         buffer.insert(&mut end, &format!("{value}\n"));
                     }
                     #[cfg(windows)]
-                    Ok(WorkerEvent::UpdateCheck(result)) => match result {
-                        Ok(Some(info)) => {
-                            let dialog = gtk::MessageDialog::builder()
-                                .transient_for(&window_for_updates)
-                                .modal(true)
-                                .message_type(gtk::MessageType::Info)
-                                .buttons(gtk::ButtonsType::YesNo)
-                                .text(format!("Elérhető a SerialToKey {} verziója.", info.version))
-                                .secondary_text("Letöltsem és telepítsem most? A program bezárul a frissítés idejére.")
-                                .build();
-                            let event_tx = update_result_tx.clone();
-                            let status = status.clone();
-                            dialog.connect_response(move |dialog, response| {
-                                dialog.close();
-                                if response == gtk::ResponseType::Yes {
-                                    status.set_text("Frissítés letöltése és ellenőrzése…");
-                                    let event_tx = event_tx.clone();
-                                    let info = info.clone();
-                                    thread::spawn(move || {
-                                        let result = platform::windows::download_update(&info);
-                                        let _ =
-                                            event_tx.send(WorkerEvent::UpdateDownloaded(result));
-                                    });
-                                }
-                            });
-                            dialog.present();
-                        }
-                        Ok(None) => status.set_text("A SerialToKey naprakész."),
-                        Err(error) => status.set_text(&format!("Frissítési hiba: {error}")),
-                    },
-                    #[cfg(windows)]
-                    Ok(WorkerEvent::UpdateDownloaded(result)) => match result {
-                        Ok(installer) => {
-                            status.set_text("A frissítés telepítője elindul…");
-                            match std::process::Command::new(installer)
-                                .args([
-                                    "/VERYSILENT",
-                                    "/SUPPRESSMSGBOXES",
-                                    "/NORESTART",
-                                    "/CLOSEAPPLICATIONS",
-                                ])
-                                .spawn()
-                            {
-                                Ok(_) => {
-                                    let _ = command_tx_for_updates.send(WorkerCommand::Shutdown);
-                                    app_for_updates.quit();
-                                    return glib::ControlFlow::Break;
-                                }
-                                Err(error) => status.set_text(&format!(
-                                    "Nem sikerült elindítani a telepítőt: {error}"
-                                )),
-                            }
-                        }
+                    Ok(WorkerEvent::UpdateFinished(result)) => match result {
+                        Ok(()) => status.set_text("A Chocolatey frissítési művelet befejeződött."),
                         Err(error) => status.set_text(&format!("Frissítési hiba: {error}")),
                     },
                     Err(TryRecvError::Empty) => break,
@@ -565,17 +502,35 @@ fn build_ui(app: &Application, start_minimized: bool) {
         let app_for_tray = app.clone();
         let tx_for_tray = command_tx.clone();
         let tx_for_update = event_tx.clone();
+        let status_for_tray = status.clone();
         glib::timeout_add_local(Duration::from_millis(100), move || {
             for event in tray_icon::menu::MenuEvent::receiver().try_iter() {
                 if event.id == show_id {
                     window_for_tray.present();
                 } else if event.id == update_id {
                     window_for_tray.present();
+                    let dialog = gtk::MessageDialog::builder()
+                        .transient_for(&window_for_tray)
+                        .modal(true)
+                        .message_type(gtk::MessageType::Info)
+                        .buttons(gtk::ButtonsType::YesNo)
+                        .text("Frissítés Chocolatey-val?")
+                        .secondary_text("A Chocolatey ellenőrzi és telepíti a legújabb verziót. A folyamathoz rendszergazdai jóváhagyás szükséges.")
+                        .build();
                     let tx = tx_for_update.clone();
-                    thread::spawn(move || {
-                        let result = platform::windows::check_for_update();
-                        let _ = tx.send(WorkerEvent::UpdateCheck(result));
+                    let status = status_for_tray.clone();
+                    dialog.connect_response(move |dialog, response| {
+                        dialog.close();
+                        if response == gtk::ResponseType::Yes {
+                            status.set_text("Chocolatey frissítés indítása…");
+                            let tx = tx.clone();
+                            thread::spawn(move || {
+                                let result = platform::windows::upgrade_with_chocolatey();
+                                let _ = tx.send(WorkerEvent::UpdateFinished(result));
+                            });
+                        }
                     });
+                    dialog.present();
                 } else if event.id == quit_id {
                     let _ = tx_for_tray.send(WorkerCommand::Shutdown);
                     app_for_tray.quit();

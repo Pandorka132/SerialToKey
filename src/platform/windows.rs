@@ -69,116 +69,62 @@ fn make_icon_pixels() -> Vec<u8> {
     pixels
 }
 
-#[derive(Clone, Debug)]
-pub struct UpdateInfo {
-    pub version: String,
-    pub installer_url: String,
-    pub checksum_url: String,
+pub fn upgrade_with_chocolatey() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const POWERSHELL: &str = r#"
+$ErrorActionPreference = 'Stop'
+if (-not (Get-Command choco.exe -ErrorAction SilentlyContinue)) {
+    [Console]::Error.WriteLine('Chocolatey CLI nem található.')
+    exit 9009
 }
-
-#[derive(serde::Deserialize)]
-struct GitHubRelease {
-    tag_name: String,
-    assets: Vec<GitHubAsset>,
+try {
+    $process = Start-Process -FilePath 'choco.exe' -ArgumentList @('upgrade', 'serialtokey', '-y', '--no-progress') -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
+    exit $process.ExitCode
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    if ($_.Exception.HResult -eq -2147023673) {
+        exit 1223
+    }
+    exit 1
 }
+"#;
 
-#[derive(serde::Deserialize)]
-struct GitHubAsset {
-    name: String,
-    browser_download_url: String,
-}
+    let output = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            POWERSHELL,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|error| format!("Nem sikerült elindítani a Chocolatey frissítést: {error}"))?;
 
-pub fn check_for_update() -> Result<Option<UpdateInfo>, String> {
-    let mut response =
-        ureq::get("https://api.github.com/repos/Pandorka132/SerialToKey/releases/latest")
-            .header("User-Agent", "SerialToKey")
-            .header("Accept", "application/vnd.github+json")
-            .call()
-            .map_err(|error| format!("GitHub frissítési ellenőrzés sikertelen: {error}"))?;
-    let release: GitHubRelease = response
-        .body_mut()
-        .read_json()
-        .map_err(|error| format!("A GitHub kiadás adatai hibásak: {error}"))?;
-
-    let latest_text = release.tag_name.trim_start_matches('v');
-    let latest = semver::Version::parse(latest_text)
-        .map_err(|error| format!("A kiadás verziócímkéje érvénytelen ({latest_text}): {error}"))?;
-    let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))
-        .map_err(|error| format!("Az alkalmazás verziója érvénytelen: {error}"))?;
-
-    if latest <= current {
-        return Ok(None);
+    if output.status.success() {
+        return Ok(());
     }
 
-    let installer_url = release
-        .assets
-        .iter()
-        .find(|asset| asset.name == "SerialToKey-Setup.exe")
-        .map(|asset| asset.browser_download_url.clone())
-        .ok_or_else(|| "A GitHub Release nem tartalmazza a Windows telepítőt.".to_string())?;
-    let checksum_url = release
-        .assets
-        .iter()
-        .find(|asset| asset.name == "SerialToKey-Setup.exe.sha256")
-        .map(|asset| asset.browser_download_url.clone())
-        .ok_or_else(|| {
-            "A GitHub Release nem tartalmazza a telepítő SHA-256 ellenőrzőösszegét.".to_string()
-        })?;
-
-    Ok(Some(UpdateInfo {
-        version: latest.to_string(),
-        installer_url,
-        checksum_url,
-    }))
-}
-
-pub fn download_update(info: &UpdateInfo) -> Result<std::path::PathBuf, String> {
-    use sha2::{Digest, Sha256};
-    use std::fs;
-    use std::io::Write;
-
-    let mut checksum_response = ureq::get(&info.checksum_url)
-        .header("User-Agent", "SerialToKey")
-        .call()
-        .map_err(|error| format!("Az ellenőrzőösszeg letöltése sikertelen: {error}"))?;
-    let checksum_text = checksum_response
-        .body_mut()
-        .read_to_string()
-        .map_err(|error| format!("Az ellenőrzőösszeg olvasása sikertelen: {error}"))?;
-    let expected_hash = checksum_text
-        .split_whitespace()
-        .next()
-        .ok_or_else(|| "A GitHub által közzétett ellenőrzőösszeg üres.".to_string())?
-        .to_ascii_lowercase();
-
-    let mut installer_response = ureq::get(&info.installer_url)
-        .header("User-Agent", "SerialToKey")
-        .call()
-        .map_err(|error| format!("A frissítő letöltése sikertelen: {error}"))?;
-    let installer_bytes = installer_response
-        .body_mut()
-        .with_config()
-        .limit(150 * 1024 * 1024)
-        .read_to_vec()
-        .map_err(|error| format!("A frissítő letöltése sikertelen: {error}"))?;
-
-    let actual_hash = format!("{:x}", Sha256::digest(&installer_bytes));
-    if actual_hash != expected_hash {
-        return Err(
-            "A letöltött telepítő SHA-256 ellenőrzése nem sikerült; a fájl nem indul el.".into(),
-        );
+    match output.status.code() {
+        Some(9009) => Err(
+            "A Chocolatey nincs telepítve. Telepítsd a Chocolatey CLI-t, majd próbáld újra."
+                .to_string(),
+        ),
+        Some(1223) => Err("A rendszergazdai jóváhagyást elutasítottad.".to_string()),
+        code => {
+            let details = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            if details.is_empty() {
+                Err(format!(
+                    "A Chocolatey frissítés sikertelen (kilépési kód: {}).",
+                    code.map_or_else(|| "ismeretlen".to_string(), |value| value.to_string())
+                ))
+            } else {
+                Err(format!("A Chocolatey frissítés sikertelen: {details}"))
+            }
+        }
     }
-    if installer_bytes.len() < 2 || &installer_bytes[..2] != b"MZ" {
-        return Err("A letöltött fájl nem érvényes Windows telepítő.".into());
-    }
-
-    let installer_path = std::env::temp_dir().join("SerialToKey-Setup-update.exe");
-    let mut file = fs::File::create(&installer_path)
-        .map_err(|error| format!("Nem sikerült elmenteni a frissítőt: {error}"))?;
-    file.write_all(&installer_bytes)
-        .map_err(|error| format!("Nem sikerült elmenteni a frissítőt: {error}"))?;
-    file.sync_all()
-        .map_err(|error| format!("Nem sikerült véglegesíteni a frissítőt: {error}"))?;
-
-    Ok(installer_path)
 }
