@@ -1,0 +1,98 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libudev-dev pkg-config
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy,rustfmt
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Test
+        run: cargo test --locked --all-targets
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build release
+        run: cargo build --locked --release
+
+      - name: Upload Linux binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: serialtokey-linux-x86_64
+          path: target/release/serialtokey
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows (x86_64 GNU)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up MSYS2 and GTK4
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          path-type: inherit
+          install: >-
+            mingw-w64-x86_64-gtk4
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-toolchain
+
+      - name: Install Rust with Windows GNU target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Configure GTK4 and MinGW
+        run: |
+          echo "PKG_CONFIG=/mingw64/bin/pkg-config" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=/mingw64/lib/pkgconfig:/mingw64/share/pkgconfig" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc" >> "$GITHUB_ENV"
+
+      - name: Check Windows target
+        run: cargo check --locked --target x86_64-pc-windows-gnu
+
+      - name: Test Windows target
+        run: cargo test --locked --target x86_64-pc-windows-gnu
+
+      - name: Build Windows release
+        run: cargo build --locked --release --target x86_64-pc-windows-gnu
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: serialtokey-windows-x86_64
+          path: target/x86_64-pc-windows-gnu/release/serialtokey.exe
+          if-no-files-found: error
+          retention-days: 14
