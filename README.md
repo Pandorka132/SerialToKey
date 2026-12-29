@@ -33,10 +33,10 @@ On X11, Enigo uses its native X11 backend.
 
 ## Windows build
 
-Install MSYS2, open its **MINGW64** terminal, then install GTK4 and the MinGW toolchain:
+The Windows build uses the **MSYS2 UCRT64** environment. Install GTK4 and the MinGW toolchain there:
 
 ```sh
-pacman -S --needed mingw-w64-x86_64-gtk4 mingw-w64-x86_64-pkgconf mingw-w64-x86_64-toolchain
+pacman -S --needed mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-toolchain
 ```
 
 Install Rust with rustup on Windows and add the GNU target:
@@ -45,13 +45,13 @@ Install Rust with rustup on Windows and add the GNU target:
 rustup target add x86_64-pc-windows-gnu
 ```
 
-Then, from the MINGW64 terminal in the project directory:
+Then, from the UCRT64 terminal in the project directory:
 
 ```sh
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
-Run `target/x86_64-pc-windows-gnu/release/serialtokey.exe` from the MINGW64 terminal so GTK4's DLLs are on PATH. The serial reader uses the native Windows COM port API through the serialport crate. Enigo uses Windows input injection.
+The GitHub Actions Windows artifact is a portable bundle: it contains the executable and the non-system DLL dependencies collected from the UCRT64 runtime. Extract the artifact and run `serialtokey.exe` from that directory; GTK4 does not need to be installed separately. The serial reader uses the native Windows COM port API through the serialport crate. Enigo uses Windows input injection.
 
 ## Scanner setup
 
