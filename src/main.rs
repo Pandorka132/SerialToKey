@@ -1,12 +1,21 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+mod platform;
+
 use enigo::{Enigo, Keyboard, Settings};
 use gtk::prelude::*;
 use gtk::{
     Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, ComboBoxText, Label,
     Orientation, ScrolledWindow, TextView,
 };
+use serde::{Deserialize, Serialize};
 use serialport::{DataBits, FlowControl, Parity, SerialPort, StopBits};
+use std::cell::RefCell;
 use std::io::ErrorKind;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(windows)]
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,6 +23,46 @@ use std::time::{Duration, Instant};
 const APP_ID: &str = "hu.nandi.SerialToKey";
 const READ_TIMEOUT: Duration = Duration::from_millis(40);
 const MAX_SCAN_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+struct AppConfig {
+    selected_port: String,
+    baud_rate: u32,
+    framing: String,
+    append_enter: bool,
+    start_with_windows: bool,
+    auto_connect: bool,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            selected_port: String::new(),
+            baud_rate: 9600,
+            framing: "CRLF (\\r\\n)".into(),
+            append_enter: false,
+            start_with_windows: false,
+            auto_connect: false,
+        }
+    }
+}
+
+fn load_config() -> AppConfig {
+    match confy::load(APP_ID, None) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("Nem sikerült betölteni a beállításokat: {error}");
+            AppConfig::default()
+        }
+    }
+}
+
+fn save_config(config: &AppConfig) {
+    if let Err(error) = confy::store(APP_ID, None, config) {
+        eprintln!("Nem sikerült menteni a beállításokat: {error}");
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Terminator {
@@ -49,28 +98,38 @@ enum WorkerCommand {
 enum WorkerEvent {
     Status(String),
     Scan(String),
+    #[cfg(windows)]
+    UpdateCheck(Result<Option<platform::windows::UpdateInfo>, String>),
+    #[cfg(windows)]
+    UpdateDownloaded(Result<PathBuf, String>),
 }
 
 fn main() {
+    let start_minimized = std::env::args().any(|arg| arg == "--minimized");
     let app = Application::builder().application_id(APP_ID).build();
-    app.connect_activate(build_ui);
-    app.run();
+    app.connect_activate(move |app| build_ui(app, start_minimized));
+    let args: Vec<String> = std::env::args()
+        .filter(|arg| arg != "--minimized")
+        .collect();
+    app.run_with_args(&args);
 }
 
-fn build_ui(app: &Application) {
+fn build_ui(app: &Application, start_minimized: bool) {
+    let config = Rc::new(RefCell::new(load_config()));
     let (command_tx, command_rx) = mpsc::channel::<WorkerCommand>();
     let (event_tx, event_rx) = mpsc::channel::<WorkerEvent>();
+    let worker_event_tx = event_tx.clone();
 
     thread::Builder::new()
         .name("serialtokey-worker".into())
-        .spawn(move || worker_loop(command_rx, event_tx))
+        .spawn(move || worker_loop(command_rx, worker_event_tx))
         .expect("failed to start serial worker");
 
     let window = ApplicationWindow::builder()
         .application(app)
         .title("SerialToKey")
         .default_width(590)
-        .default_height(540)
+        .default_height(590)
         .build();
 
     let root = GtkBox::new(Orientation::Vertical, 12);
@@ -108,10 +167,17 @@ fn build_ui(app: &Application) {
     baud_label.set_width_chars(8);
     baud_label.set_xalign(0.0);
     let baud_combo = ComboBoxText::new();
-    for rate in ["9600", "19200", "38400", "57600", "115200"] {
+    let baud_rates = ["9600", "19200", "38400", "57600", "115200"];
+    for rate in baud_rates {
         baud_combo.append_text(rate);
     }
-    baud_combo.set_active(Some(0));
+    let saved_baud = config.borrow().baud_rate.to_string();
+    baud_combo.set_active(Some(
+        baud_rates
+            .iter()
+            .position(|rate| *rate == saved_baud)
+            .unwrap_or(0) as u32,
+    ));
     baud_combo.set_hexpand(true);
     baud_row.append(&baud_label);
     baud_row.append(&baud_combo);
@@ -122,18 +188,68 @@ fn build_ui(app: &Application) {
     framing_label.set_width_chars(8);
     framing_label.set_xalign(0.0);
     let framing_combo = ComboBoxText::new();
-    for mode in ["CR (\\r)", "LF (\\n)", "CRLF (\\r\\n)", "Idle timeout"] {
+    let framing_modes = ["CR (\\r)", "LF (\\n)", "CRLF (\\r\\n)", "Idle timeout"];
+    for mode in framing_modes {
         framing_combo.append_text(mode);
     }
-    framing_combo.set_active(Some(2));
+    let saved_framing = config.borrow().framing.clone();
+    framing_combo.set_active(Some(
+        framing_modes
+            .iter()
+            .position(|mode| *mode == saved_framing)
+            .unwrap_or(2) as u32,
+    ));
     framing_combo.set_hexpand(true);
     framing_row.append(&framing_label);
     framing_row.append(&framing_combo);
     root.append(&framing_row);
 
     let append_enter = CheckButton::with_label("Enter küldése minden leolvasás után");
-    append_enter.set_active(false);
+    append_enter.set_active(config.borrow().append_enter);
     root.append(&append_enter);
+
+    let auto_connect = CheckButton::with_label("Automatikus csatlakozás induláskor");
+    auto_connect.set_active(config.borrow().auto_connect);
+    root.append(&auto_connect);
+
+    #[cfg(windows)]
+    {
+        let start_with_windows =
+            CheckButton::with_label("Indítás a Windowszal (a tálcára minimalizálva)");
+        start_with_windows.set_active(config.borrow().start_with_windows);
+        root.append(&start_with_windows);
+
+        let status_for_autostart = Label::new(None);
+        status_for_autostart.set_xalign(0.0);
+        status_for_autostart.add_css_class("dim-label");
+        root.append(&status_for_autostart);
+
+        let config_for_autostart = config.clone();
+        start_with_windows.connect_toggled(move |check| {
+            let enabled = check.is_active();
+            match platform::windows::set_autostart(enabled) {
+                Ok(()) => {
+                    config_for_autostart.borrow_mut().start_with_windows = enabled;
+                    save_config(&config_for_autostart.borrow());
+                    status_for_autostart.set_text(if enabled {
+                        "Automatikus indítás bekapcsolva."
+                    } else {
+                        "Automatikus indítás kikapcsolva."
+                    });
+                }
+                Err(error) => {
+                    status_for_autostart.set_text(&error);
+                    check.set_active(!enabled);
+                }
+            }
+        });
+
+        if config.borrow().start_with_windows
+            && let Err(error) = platform::windows::set_autostart(true)
+        {
+            status_for_autostart.set_text(&error);
+        }
+    }
 
     let button_row = GtkBox::new(Orientation::Horizontal, 8);
     let connect_button = Button::with_label("Csatlakozás");
@@ -188,13 +304,68 @@ fn build_ui(app: &Application) {
     window.set_child(Some(&root));
 
     refresh_ports(&port_combo);
+    if !config.borrow().selected_port.is_empty() {
+        port_combo.set_active_id(Some(&config.borrow().selected_port));
+    }
+
     {
         let port_combo = port_combo.clone();
         refresh_button.connect_clicked(move |_| refresh_ports(&port_combo));
     }
 
     {
+        let config = config.clone();
+        let port_combo = port_combo.clone();
+        port_combo.connect_changed(move |combo| {
+            config.borrow_mut().selected_port = combo
+                .active_text()
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            save_config(&config.borrow());
+        });
+    }
+
+    {
+        let config = config.clone();
+        baud_combo.connect_changed(move |combo| {
+            if let Some(value) = combo.active_text()
+                && let Ok(rate) = value.parse::<u32>()
+            {
+                config.borrow_mut().baud_rate = rate;
+                save_config(&config.borrow());
+            }
+        });
+    }
+
+    {
+        let config = config.clone();
+        framing_combo.connect_changed(move |combo| {
+            if let Some(value) = combo.active_text() {
+                config.borrow_mut().framing = value.to_string();
+                save_config(&config.borrow());
+            }
+        });
+    }
+
+    {
+        let config = config.clone();
+        append_enter.connect_toggled(move |check| {
+            config.borrow_mut().append_enter = check.is_active();
+            save_config(&config.borrow());
+        });
+    }
+
+    {
+        let config = config.clone();
+        auto_connect.connect_toggled(move |check| {
+            config.borrow_mut().auto_connect = check.is_active();
+            save_config(&config.borrow());
+        });
+    }
+
+    {
         let tx = command_tx.clone();
+        let config = config.clone();
         let port_combo = port_combo.clone();
         let baud_combo = baud_combo.clone();
         let framing_combo = framing_combo.clone();
@@ -218,6 +389,18 @@ fn build_ui(app: &Application) {
                 .map(|value| Terminator::from_label(value.as_str()))
                 .unwrap_or(Terminator::CrLf);
             let append = append_enter.is_active();
+
+            {
+                let mut saved = config.borrow_mut();
+                saved.selected_port = port_name.to_string();
+                saved.baud_rate = baud_rate;
+                saved.framing = framing_combo
+                    .active_text()
+                    .map(|v| v.to_string())
+                    .unwrap_or_default();
+                saved.append_enter = append;
+                save_config(&saved);
+            }
 
             connect_button_in.set_sensitive(false);
             status.set_text("Csatlakozás…");
@@ -252,6 +435,14 @@ fn build_ui(app: &Application) {
         let history = history.clone();
         let connect_button = connect_button.clone();
         let disconnect_button = disconnect_button.clone();
+        #[cfg(windows)]
+        let window_for_updates = window.clone();
+        #[cfg(windows)]
+        let app_for_updates = app.clone();
+        #[cfg(windows)]
+        let command_tx_for_updates = command_tx.clone();
+        #[cfg(windows)]
+        let update_result_tx = event_tx.clone();
         glib::timeout_add_local(Duration::from_millis(80), move || {
             loop {
                 match event_rx.try_recv() {
@@ -275,6 +466,62 @@ fn build_ui(app: &Application) {
                         let mut end = buffer.end_iter();
                         buffer.insert(&mut end, &format!("{value}\n"));
                     }
+                    #[cfg(windows)]
+                    Ok(WorkerEvent::UpdateCheck(result)) => match result {
+                        Ok(Some(info)) => {
+                            let dialog = gtk::MessageDialog::builder()
+                                .transient_for(&window_for_updates)
+                                .modal(true)
+                                .message_type(gtk::MessageType::Info)
+                                .buttons(gtk::ButtonsType::YesNo)
+                                .text(format!("Elérhető a SerialToKey {} verziója.", info.version))
+                                .secondary_text("Letöltsem és telepítsem most? A program bezárul a frissítés idejére.")
+                                .build();
+                            let event_tx = update_result_tx.clone();
+                            let status = status.clone();
+                            dialog.connect_response(move |dialog, response| {
+                                dialog.close();
+                                if response == gtk::ResponseType::Yes {
+                                    status.set_text("Frissítés letöltése és ellenőrzése…");
+                                    let event_tx = event_tx.clone();
+                                    let info = info.clone();
+                                    thread::spawn(move || {
+                                        let result = platform::windows::download_update(&info);
+                                        let _ =
+                                            event_tx.send(WorkerEvent::UpdateDownloaded(result));
+                                    });
+                                }
+                            });
+                            dialog.present();
+                        }
+                        Ok(None) => status.set_text("A SerialToKey naprakész."),
+                        Err(error) => status.set_text(&format!("Frissítési hiba: {error}")),
+                    },
+                    #[cfg(windows)]
+                    Ok(WorkerEvent::UpdateDownloaded(result)) => match result {
+                        Ok(installer) => {
+                            status.set_text("A frissítés telepítője elindul…");
+                            match std::process::Command::new(installer)
+                                .args([
+                                    "/VERYSILENT",
+                                    "/SUPPRESSMSGBOXES",
+                                    "/NORESTART",
+                                    "/CLOSEAPPLICATIONS",
+                                ])
+                                .spawn()
+                            {
+                                Ok(_) => {
+                                    let _ = command_tx_for_updates.send(WorkerCommand::Shutdown);
+                                    app_for_updates.quit();
+                                    return glib::ControlFlow::Break;
+                                }
+                                Err(error) => status.set_text(&format!(
+                                    "Nem sikerült elindítani a telepítőt: {error}"
+                                )),
+                            }
+                        }
+                        Err(error) => status.set_text(&format!("Frissítési hiba: {error}")),
+                    },
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
                         status.set_text("A háttérfolyamat leállt.");
@@ -286,15 +533,73 @@ fn build_ui(app: &Application) {
         });
     }
 
+    #[cfg(windows)]
+    let tray = match platform::windows::create_tray() {
+        Ok((tray, show_id, update_id, quit_id)) => Some((tray, show_id, update_id, quit_id)),
+        Err(error) => {
+            status.set_text(&error);
+            None
+        }
+    };
+    #[cfg(not(windows))]
+    let tray: Option<()> = None;
+
+    let tray_available = tray.is_some();
     {
         let tx = command_tx.clone();
-        window.connect_close_request(move |_| {
-            let _ = tx.send(WorkerCommand::Shutdown);
-            glib::Propagation::Proceed
+        window.connect_close_request(move |window| {
+            if tray_available {
+                window.set_visible(false);
+                glib::Propagation::Stop
+            } else {
+                let _ = tx.send(WorkerCommand::Shutdown);
+                glib::Propagation::Proceed
+            }
         });
     }
 
-    window.present();
+    #[cfg(windows)]
+    if let Some((tray_icon, show_id, update_id, quit_id)) = tray {
+        let window_for_tray = window.clone();
+        let app_for_tray = app.clone();
+        let tx_for_tray = command_tx.clone();
+        let tx_for_update = event_tx.clone();
+        glib::timeout_add_local(Duration::from_millis(100), move || {
+            for event in tray_icon::menu::MenuEvent::receiver().try_iter() {
+                if event.id == show_id {
+                    window_for_tray.present();
+                } else if event.id == update_id {
+                    let tx = tx_for_update.clone();
+                    thread::spawn(move || {
+                        let result = platform::windows::check_for_update();
+                        let _ = tx.send(WorkerEvent::UpdateCheck(result));
+                    });
+                } else if event.id == quit_id {
+                    let _ = tx_for_tray.send(WorkerCommand::Shutdown);
+                    app_for_tray.quit();
+                    return glib::ControlFlow::Break;
+                }
+            }
+            for event in tray_icon::TrayIconEvent::receiver().try_iter() {
+                if matches!(event, tray_icon::TrayIconEvent::DoubleClick { .. }) {
+                    window_for_tray.present();
+                }
+            }
+            let _keep_tray_alive = &tray_icon;
+            glib::ControlFlow::Continue
+        });
+    }
+
+    if start_minimized && tray_available {
+        window.set_visible(false);
+    } else {
+        window.present();
+    }
+
+    if config.borrow().auto_connect && !config.borrow().selected_port.is_empty() {
+        let connect_button = connect_button.clone();
+        glib::idle_add_local_once(move || connect_button.emit_clicked());
+    }
 }
 
 fn refresh_ports(combo: &ComboBoxText) {
@@ -303,7 +608,7 @@ fn refresh_ports(combo: &ComboBoxText) {
         Ok(mut ports) => {
             ports.sort_by(|a, b| a.port_name.cmp(&b.port_name));
             for port in ports {
-                combo.append_text(&port.port_name);
+                combo.append(Some(&port.port_name), &port.port_name);
             }
             if combo.active().is_none() {
                 combo.set_active(Some(0));

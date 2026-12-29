@@ -31,7 +31,15 @@ On Wayland, keyboard injection uses Enigo's libei backend through the XDG Deskto
 
 On X11, Enigo uses its native X11 backend.
 
-## Windows build
+## Windows installation
+
+Download and run **SerialToKey-Setup.exe** from the latest [GitHub Release](https://github.com/Pandorka132/SerialToKey/releases/latest). The installer places the application under your user profile, bundles GTK4 and its runtime DLLs, creates a Start menu shortcut, and does not require administrator privileges. The application starts without a Command Prompt window.
+
+On Windows, closing the main window hides SerialToKey in the system tray. Use the tray menu to reopen it, check for updates, or exit. In the application, enable **Indítás a Windowszal** to start it minimized to the tray after sign-in. **Automatikus csatlakozás induláskor** reconnects to the saved COM port as well.
+
+The tray menu's **Frissítések keresése** action checks GitHub Releases. When a newer version is available, SerialToKey downloads the installer, verifies its published SHA-256 checksum, asks for confirmation, and runs the installer to update the existing installation. Settings are kept across updates.
+
+## Windows build from source
 
 The Windows build uses the **MSYS2 UCRT64** environment. Install GTK4 and the MinGW toolchain there:
 
@@ -51,7 +59,7 @@ Then, from the UCRT64 terminal in the project directory:
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
-The GitHub Actions Windows artifact is a portable bundle: it contains the executable and the non-system DLL dependencies collected from the UCRT64 runtime. Extract the artifact and run `serialtokey.exe` from that directory; GTK4 does not need to be installed separately. The serial reader uses the native Windows COM port API through the serialport crate. Enigo uses Windows input injection.
+The build workflow bundles the non-system DLL dependencies from the UCRT64 runtime and compiles the Inno Setup installer. The serial reader uses the native Windows COM port API through the serialport crate. Enigo uses Windows input injection.
 
 ## Scanner setup
 
@@ -64,7 +72,11 @@ For the Datalogic QM2131 USB-COM-STD setup:
 
 The scanner's own prefix is passed through unchanged. This app does not add another @.
 
+## Settings
+
+SerialToKey saves the selected COM/TTY port, baud rate, framing mode, Enter suffix, automatic connection, and Windows startup preference in the operating system's per-user application configuration directory. Settings are not stored beside the executable and survive application updates.
+
 ## Notes
 
 - On Linux Wayland, the compositor's permission prompt is part of the security model.
-- Linux builds use the system GTK4 installation; the GitHub Actions Windows artifact bundles its GTK4 runtime DLL dependencies.
+- Linux builds use the system GTK4 installation. The Windows installer includes the GTK4 runtime DLL dependencies.
