@@ -67,6 +67,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gtk4
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-ntldd
 
       - name: Install Rust with Windows GNU target
         uses: dtolnay/rust-toolchain@stable
@@ -89,10 +90,39 @@ jobs:
       - name: Build Windows release
         run: cargo build --locked --release --target x86_64-pc-windows-gnu
 
-      - name: Upload Windows executable
+      - name: Bundle Windows runtime DLLs
+        run: |
+          exe="target/x86_64-pc-windows-gnu/release/serialtokey.exe"
+          dist="dist/serialtokey-windows-x86_64"
+          mkdir -p "$dist"
+          cp "$exe" "$dist/"
+
+          # ntldd recursively lists the PE dependencies. Bundle only DLLs
+          # supplied by the MSYS2 UCRT64 runtime; Windows system DLLs stay
+          # provided by Windows itself.
+          ntldd -R "$exe" | tee dependencies.txt
+          while IFS= read -r dll_path; do
+            [ -n "$dll_path" ] || continue
+            unix_path="$(cygpath -u "$dll_path")"
+            case "$unix_path" in
+              /ucrt64/bin/*.dll)
+                cp -n "$unix_path" "$dist/"
+                ;;
+            esac
+          done < <(
+            sed -nE 's/.*=> ([^ ]+\.dll)( .*)?$/\1/p' dependencies.txt
+          )
+
+          # Fail the packaging step rather than silently publishing an
+          # incomplete bundle if the GTK runtime dependency was not found.
+          test -f "$dist/libcairo-2.dll"
+          test -f "$dist/libgtk-4-1.dll"
+          echo "Bundled $(find "$dist" -maxdepth 1 -name '*.dll' | wc -l) runtime DLLs."
+
+      - name: Upload Windows portable bundle
         uses: actions/upload-artifact@v4
         with:
           name: serialtokey-windows-x86_64
-          path: target/x86_64-pc-windows-gnu/release/serialtokey.exe
+          path: dist/serialtokey-windows-x86_64/
           if-no-files-found: error
           retention-days: 14
