@@ -67,4 +67,4 @@ The scanner's own prefix is passed through unchanged. This app does not add anot
 ## Notes
 
 - On Linux Wayland, the compositor's permission prompt is part of the security model.
-- The current build targets Linux and Windows; GTK4 must be installed on both systems.
+- Linux builds use the system GTK4 installation; the GitHub Actions Windows artifact bundles its GTK4 runtime DLL dependencies.
