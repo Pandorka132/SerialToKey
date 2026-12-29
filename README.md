@@ -2,6 +2,10 @@
 
 Cross-platform serial barcode scanner to keyboard wedge, written in Rust with GTK4.
 
+## Languages
+
+The application interface is available in **Hungarian and English**. Choose the language from the selector at the top of the window; the selection is saved in the per-user settings and restored on the next launch. The Windows system-tray menu and update confirmation switch languages immediately as well.
+
 ## Features
 
 - Reads a USB-serial scanner such as the Datalogic QM2131 from a COM port or TTY.
@@ -45,9 +49,9 @@ choco uninstall serialtokey -y
 
 Each versioned GitHub Release automatically builds and submits a checksum-pinned Chocolatey package. New community packages and updates are subject to Chocolatey moderation. The Chocolatey package uses the same per-user Inno Setup installation and preserves the application's settings during upgrades.
 
-On Windows, closing the main window hides SerialToKey in the system tray. Use the tray menu to reopen it, check for updates, or exit. In the application, enable **Indítás a Windowszal** to start it minimized to the tray after sign-in. **Automatikus csatlakozás induláskor** reconnects to the saved COM port as well.
+On Windows, closing the main window hides SerialToKey in the system tray. Use the tray menu to reopen it, check for updates, or exit. In the application, enable **Start with Windows / Indítás a Windowszal** to start it minimized to the tray after sign-in. **Connect automatically on startup / Automatikus csatlakozás induláskor** reconnects to the saved COM port as well.
 
-The tray menu's **Frissítések keresése** action runs `choco upgrade serialtokey -y` with a Windows administrator approval prompt. Chocolatey checks the package feed and installs an update when one is available. The Chocolatey package runs the SHA-256-pinned GitHub Release installer; settings are kept across updates. This update action requires Chocolatey to be installed.
+The tray menu's **Check for updates / Frissítések keresése** action runs `choco upgrade serialtokey -y` with a Windows administrator approval prompt. Chocolatey checks the package feed and installs an update when one is available. The Chocolatey package runs the SHA-256-pinned GitHub Release installer; settings are kept across updates. This update action requires Chocolatey to be installed.
 
 ## Windows build from source
 

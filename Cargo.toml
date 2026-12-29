@@ -1,6 +1,6 @@
 [package]
 name = "serialtokey"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 description = "Cross-platform serial barcode scanner to keyboard wedge"
 license = "MIT"

@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder,
     menu::{Menu, MenuItem},
@@ -28,10 +29,31 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
     Ok(())
 }
 
-pub fn create_tray() -> Result<(TrayIcon, String, String, String), String> {
-    let show_item = MenuItem::with_id("show", "SerialToKey megnyitása", true, None);
-    let update_item = MenuItem::with_id("update", "Frissítések keresése", true, None);
-    let quit_item = MenuItem::with_id("quit", "Kilépés", true, None);
+pub fn create_tray(
+    language: crate::i18n::Language,
+) -> Result<(Rc<TrayIcon>, String, String, String), String> {
+    let english = language == crate::i18n::Language::English;
+    let show_item = MenuItem::with_id(
+        "show",
+        if english {
+            "Open SerialToKey"
+        } else {
+            "SerialToKey megnyitása"
+        },
+        true,
+        None,
+    );
+    let update_item = MenuItem::with_id(
+        "update",
+        if english {
+            "Check for updates"
+        } else {
+            "Frissítések keresése"
+        },
+        true,
+        None,
+    );
+    let quit_item = MenuItem::with_id("quit", if english { "Exit" } else { "Kilépés" }, true, None);
     let menu = Menu::with_items(&[&show_item, &update_item, &quit_item])
         .map_err(|error| format!("Nem sikerült létrehozni a tálcamenüt: {error}"))?;
 
@@ -39,7 +61,11 @@ pub fn create_tray() -> Result<(TrayIcon, String, String, String), String> {
         .map_err(|error| format!("Nem sikerült létrehozni a tálcaikont: {error}"))?;
 
     let tray = TrayIconBuilder::new()
-        .with_tooltip("SerialToKey – vonalkódolvasó")
+        .with_tooltip(if english {
+            "SerialToKey – barcode scanner"
+        } else {
+            "SerialToKey – vonalkódolvasó"
+        })
         .with_icon(icon)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
@@ -47,11 +73,46 @@ pub fn create_tray() -> Result<(TrayIcon, String, String, String), String> {
         .map_err(|error| format!("Nem sikerült létrehozni a tálcaikont: {error}"))?;
 
     Ok((
-        tray,
+        Rc::new(tray),
         "show".to_string(),
         "update".to_string(),
         "quit".to_string(),
     ))
+}
+
+pub fn set_tray_language(tray: &TrayIcon, language: crate::i18n::Language) -> Result<(), String> {
+    let english = language == crate::i18n::Language::English;
+    let show_item = MenuItem::with_id(
+        "show",
+        if english {
+            "Open SerialToKey"
+        } else {
+            "SerialToKey megnyitása"
+        },
+        true,
+        None,
+    );
+    let update_item = MenuItem::with_id(
+        "update",
+        if english {
+            "Check for updates"
+        } else {
+            "Frissítések keresése"
+        },
+        true,
+        None,
+    );
+    let quit_item = MenuItem::with_id("quit", if english { "Exit" } else { "Kilépés" }, true, None);
+    let menu = Menu::with_items(&[&show_item, &update_item, &quit_item])
+        .map_err(|error| format!("Nem sikerült létrehozni a tálcamenüt: {error}"))?;
+    tray.set_menu(Some(Box::new(menu)));
+    tray.set_tooltip(Some(if english {
+        "SerialToKey – barcode scanner"
+    } else {
+        "SerialToKey – vonalkódolvasó"
+    }))
+    .map_err(|error| format!("Nem sikerült frissíteni a tálcaikont: {error}"))?;
+    Ok(())
 }
 
 fn make_icon_pixels() -> Vec<u8> {

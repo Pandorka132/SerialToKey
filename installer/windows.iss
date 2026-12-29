@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.2.1"
+  #define AppVersion "0.3.0"
 #endif
 
 #define AppName "SerialToKey"
@@ -27,10 +27,19 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "hungarian"; MessagesFile: "compiler:Languages\Hungarian.isl"
 
+[CustomMessages]
+english.DesktopIconTask=Create a desktop shortcut
+english.AdditionalIcons=Additional shortcuts:
+english.LaunchProgram=Launch SerialToKey
+hungarian.DesktopIconTask=Asztali parancsikon létrehozása
+hungarian.AdditionalIcons=További parancsikonok:
+hungarian.LaunchProgram=SerialToKey indítása
+
 [Tasks]
-Name: "desktopicon"; Description: "Asztali parancsikon létrehozása"; GroupDescription: "További parancsikonok:"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:DesktopIconTask}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 Source: "..\dist\serialtokey-windows-x86_64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -40,7 +49,7 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall
+Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram}"; Flags: nowait postinstall
 
 [UninstallRun]
 Filename: "{sys}\reg.exe"; Parameters: "delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v SerialToKey /f"; Flags: runhidden

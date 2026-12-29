@@ -1,5 +1,6 @@
 #![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
 
+mod i18n;
 mod platform;
 
 use enigo::{Enigo, Keyboard, Settings};
@@ -31,6 +32,7 @@ struct AppConfig {
     append_enter: bool,
     start_with_windows: bool,
     auto_connect: bool,
+    language: String,
 }
 
 impl Default for AppConfig {
@@ -42,6 +44,7 @@ impl Default for AppConfig {
             append_enter: false,
             start_with_windows: false,
             auto_connect: false,
+            language: "hu".into(),
         }
     }
 }
@@ -112,6 +115,9 @@ fn main() {
 
 fn build_ui(app: &Application, start_minimized: bool) {
     let config = Rc::new(RefCell::new(load_config()));
+    let language = Rc::new(RefCell::new(i18n::Language::from_code(
+        &config.borrow().language,
+    )));
     let (command_tx, command_rx) = mpsc::channel::<WorkerCommand>();
     let (event_tx, event_rx) = mpsc::channel::<WorkerEvent>();
     let worker_event_tx = event_tx.clone();
@@ -139,9 +145,20 @@ fn build_ui(app: &Application, start_minimized: bool) {
     heading.set_xalign(0.0);
     root.append(&heading);
 
-    let subtitle = Label::new(Some(
-        "Sorosos vonalkódolvasó → aktív alkalmazás · gyors, kiosztásfüggetlen bevitel",
-    ));
+    let language_row = GtkBox::new(Orientation::Horizontal, 8);
+    let language_label = Label::new(Some(i18n::text(*language.borrow(), "language")));
+    language_label.set_width_chars(8);
+    language_label.set_xalign(0.0);
+    let language_combo = ComboBoxText::new();
+    language_combo.append(Some("hu"), "Magyar");
+    language_combo.append(Some("en"), "English");
+    language_combo.set_active_id(Some(language.borrow().code()));
+    language_combo.set_hexpand(true);
+    language_row.append(&language_label);
+    language_row.append(&language_combo);
+    root.append(&language_row);
+
+    let subtitle = Label::new(Some(i18n::text(*language.borrow(), "subtitle")));
     subtitle.set_xalign(0.0);
     subtitle.add_css_class("dim-label");
     root.append(&subtitle);
@@ -152,7 +169,7 @@ fn build_ui(app: &Application, start_minimized: bool) {
     port_label.set_xalign(0.0);
     let port_combo = ComboBoxText::new();
     port_combo.set_hexpand(true);
-    let refresh_button = Button::with_label("Frissítés");
+    let refresh_button = Button::with_label(i18n::text(*language.borrow(), "refresh"));
     port_row.append(&port_label);
     port_row.append(&port_combo);
     port_row.append(&refresh_button);
@@ -180,7 +197,7 @@ fn build_ui(app: &Application, start_minimized: bool) {
     root.append(&baud_row);
 
     let framing_row = GtkBox::new(Orientation::Horizontal, 8);
-    let framing_label = Label::new(Some("Lezárás"));
+    let framing_label = Label::new(Some(i18n::text(*language.borrow(), "terminator")));
     framing_label.set_width_chars(8);
     framing_label.set_xalign(0.0);
     let framing_combo = ComboBoxText::new();
@@ -200,18 +217,18 @@ fn build_ui(app: &Application, start_minimized: bool) {
     framing_row.append(&framing_combo);
     root.append(&framing_row);
 
-    let append_enter = CheckButton::with_label("Enter küldése minden leolvasás után");
+    let append_enter = CheckButton::with_label(i18n::text(*language.borrow(), "append_enter"));
     append_enter.set_active(config.borrow().append_enter);
     root.append(&append_enter);
 
-    let auto_connect = CheckButton::with_label("Automatikus csatlakozás induláskor");
+    let auto_connect = CheckButton::with_label(i18n::text(*language.borrow(), "auto_connect"));
     auto_connect.set_active(config.borrow().auto_connect);
     root.append(&auto_connect);
 
     #[cfg(windows)]
     {
         let start_with_windows =
-            CheckButton::with_label("Indítás a Windowszal (a tálcára minimalizálva)");
+            CheckButton::with_label(i18n::text(*language.borrow(), "autostart"));
         start_with_windows.set_active(config.borrow().start_with_windows);
         root.append(&start_with_windows);
 
@@ -222,20 +239,25 @@ fn build_ui(app: &Application, start_minimized: bool) {
 
         let config_for_autostart = config.clone();
         let status_for_toggle = status_for_autostart.clone();
+        let language_for_autostart = language.clone();
         start_with_windows.connect_toggled(move |check| {
             let enabled = check.is_active();
             match platform::windows::set_autostart(enabled) {
                 Ok(()) => {
                     config_for_autostart.borrow_mut().start_with_windows = enabled;
                     save_config(&config_for_autostart.borrow());
-                    status_for_toggle.set_text(if enabled {
-                        "Automatikus indítás bekapcsolva."
-                    } else {
-                        "Automatikus indítás kikapcsolva."
-                    });
+                    status_for_toggle.set_text(i18n::text(
+                        *language_for_autostart.borrow(),
+                        if enabled {
+                            "autostart_on"
+                        } else {
+                            "autostart_off"
+                        },
+                    ));
                 }
                 Err(error) => {
-                    status_for_toggle.set_text(&error);
+                    status_for_toggle
+                        .set_text(&i18n::status(*language_for_autostart.borrow(), &error));
                     check.set_active(!enabled);
                 }
             }
@@ -244,25 +266,25 @@ fn build_ui(app: &Application, start_minimized: bool) {
         if config.borrow().start_with_windows
             && let Err(error) = platform::windows::set_autostart(true)
         {
-            status_for_autostart.set_text(&error);
+            status_for_autostart.set_text(&i18n::status(*language.borrow(), &error));
         }
     }
 
     let button_row = GtkBox::new(Orientation::Horizontal, 8);
-    let connect_button = Button::with_label("Csatlakozás");
+    let connect_button = Button::with_label(i18n::text(*language.borrow(), "connect"));
     connect_button.add_css_class("suggested-action");
-    let disconnect_button = Button::with_label("Leválasztás");
+    let disconnect_button = Button::with_label(i18n::text(*language.borrow(), "disconnect"));
     disconnect_button.set_sensitive(false);
     button_row.append(&connect_button);
     button_row.append(&disconnect_button);
     root.append(&button_row);
 
-    let status = Label::new(Some("Nincs csatlakoztatva"));
+    let status = Label::new(Some(i18n::text(*language.borrow(), "disconnected")));
     status.set_xalign(0.0);
     status.add_css_class("dim-label");
     root.append(&status);
 
-    let last_scan_title = Label::new(Some("Utolsó beolvasás"));
+    let last_scan_title = Label::new(Some(i18n::text(*language.borrow(), "last_scan")));
     last_scan_title.set_xalign(0.0);
     last_scan_title.add_css_class("heading");
     root.append(&last_scan_title);
@@ -274,7 +296,7 @@ fn build_ui(app: &Application, start_minimized: bool) {
     last_scan.add_css_class("monospace");
     root.append(&last_scan);
 
-    let history_title = Label::new(Some("Előzmények"));
+    let history_title = Label::new(Some(i18n::text(*language.borrow(), "history")));
     history_title.set_xalign(0.0);
     history_title.add_css_class("heading");
     root.append(&history_title);
@@ -290,9 +312,7 @@ fn build_ui(app: &Application, start_minimized: bool) {
         .build();
     root.append(&history_scroll);
 
-    let footer = Label::new(Some(
-        "Linux Wayland: a billentyűzetvezérléshez a rendszer engedélykérése szükséges lehet.",
-    ));
+    let footer = Label::new(Some(i18n::text(*language.borrow(), "wayland_note")));
     footer.set_xalign(0.0);
     footer.set_wrap(true);
     footer.add_css_class("dim-label");
@@ -300,14 +320,59 @@ fn build_ui(app: &Application, start_minimized: bool) {
 
     window.set_child(Some(&root));
 
-    refresh_ports(&port_combo);
+    {
+        let language = language.clone();
+        let config = config.clone();
+        let language_label = language_label.clone();
+        let subtitle = subtitle.clone();
+        let port_label = port_label.clone();
+        let refresh_button = refresh_button.clone();
+        let framing_label = framing_label.clone();
+        let append_enter = append_enter.clone();
+        let auto_connect = auto_connect.clone();
+        let connect_button = connect_button.clone();
+        let disconnect_button = disconnect_button.clone();
+        let status = status.clone();
+        let last_scan_title = last_scan_title.clone();
+        let history_title = history_title.clone();
+        let footer = footer.clone();
+        #[cfg(windows)]
+        let start_with_windows = start_with_windows.clone();
+        language_combo.connect_changed(move |combo| {
+            let Some(code) = combo.active_id() else {
+                return;
+            };
+            let selected = i18n::Language::from_code(code.as_str());
+            *language.borrow_mut() = selected;
+            config.borrow_mut().language = selected.code().into();
+            save_config(&config.borrow());
+            language_label.set_text(i18n::text(selected, "language"));
+            subtitle.set_text(i18n::text(selected, "subtitle"));
+            port_label.set_text(i18n::text(selected, "port"));
+            refresh_button.set_label(i18n::text(selected, "refresh"));
+            framing_label.set_text(i18n::text(selected, "terminator"));
+            append_enter.set_label(Some(i18n::text(selected, "append_enter")));
+            auto_connect.set_label(Some(i18n::text(selected, "auto_connect")));
+            connect_button.set_label(i18n::text(selected, "connect"));
+            disconnect_button.set_label(i18n::text(selected, "disconnect"));
+            status.set_text(i18n::text(selected, "disconnected"));
+            last_scan_title.set_text(i18n::text(selected, "last_scan"));
+            history_title.set_text(i18n::text(selected, "history"));
+            footer.set_text(i18n::text(selected, "wayland_note"));
+            #[cfg(windows)]
+            start_with_windows.set_label(Some(i18n::text(selected, "autostart")));
+        });
+    }
+
+    refresh_ports(&port_combo, *language.borrow());
     if !config.borrow().selected_port.is_empty() {
         port_combo.set_active_id(Some(&config.borrow().selected_port));
     }
 
     {
         let port_combo = port_combo.clone();
-        refresh_button.connect_clicked(move |_| refresh_ports(&port_combo));
+        let language = language.clone();
+        refresh_button.connect_clicked(move |_| refresh_ports(&port_combo, *language.borrow()));
     }
 
     {
@@ -368,13 +433,14 @@ fn build_ui(app: &Application, start_minimized: bool) {
         let framing_combo = framing_combo.clone();
         let append_enter = append_enter.clone();
         let status = status.clone();
+        let language = language.clone();
         let connect_button_signal = connect_button.clone();
         let connect_button_in = connect_button.clone();
         let disconnect_button = disconnect_button.clone();
 
         connect_button_signal.connect_clicked(move |_| {
             let Some(port_name) = port_combo.active_text() else {
-                status.set_text("Válassz ki egy soros portot.");
+                status.set_text(i18n::text(*language.borrow(), "select_port"));
                 return;
             };
             let baud_rate = baud_combo
@@ -400,7 +466,7 @@ fn build_ui(app: &Application, start_minimized: bool) {
             }
 
             connect_button_in.set_sensitive(false);
-            status.set_text("Csatlakozás…");
+            status.set_text(i18n::text(*language.borrow(), "connecting"));
             let _ = tx.send(WorkerCommand::Connect {
                 port_name: port_name.to_string(),
                 baud_rate,
@@ -415,12 +481,13 @@ fn build_ui(app: &Application, start_minimized: bool) {
     {
         let tx = command_tx.clone();
         let status = status.clone();
+        let language = language.clone();
         let connect_button = connect_button.clone();
         let disconnect_button_signal = disconnect_button.clone();
         let disconnect_button_in = disconnect_button.clone();
         disconnect_button_signal.connect_clicked(move |_| {
             let _ = tx.send(WorkerCommand::Disconnect);
-            status.set_text("Leválasztás…");
+            status.set_text(i18n::text(*language.borrow(), "disconnecting"));
             disconnect_button_in.set_sensitive(false);
             connect_button.set_sensitive(true);
         });
@@ -428,6 +495,7 @@ fn build_ui(app: &Application, start_minimized: bool) {
 
     {
         let status = status.clone();
+        let language = language.clone();
         let last_scan = last_scan.clone();
         let history = history.clone();
         let connect_button = connect_button.clone();
@@ -436,7 +504,7 @@ fn build_ui(app: &Application, start_minimized: bool) {
             loop {
                 match event_rx.try_recv() {
                     Ok(WorkerEvent::Status(message)) => {
-                        status.set_text(&message);
+                        status.set_text(&i18n::status(*language.borrow(), &message));
                         if message.starts_with("Csatlakozva:") {
                             connect_button.set_sensitive(false);
                             disconnect_button.set_sensitive(true);
@@ -457,12 +525,17 @@ fn build_ui(app: &Application, start_minimized: bool) {
                     }
                     #[cfg(windows)]
                     Ok(WorkerEvent::UpdateFinished(result)) => match result {
-                        Ok(()) => status.set_text("A Chocolatey frissítési művelet befejeződött."),
-                        Err(error) => status.set_text(&format!("Frissítési hiba: {error}")),
+                        Ok(()) => {
+                            status.set_text(i18n::text(*language.borrow(), "update_finished"))
+                        }
+                        Err(error) => status.set_text(&i18n::status(
+                            *language.borrow(),
+                            &format!("Frissítési hiba: {error}"),
+                        )),
                     },
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
-                        status.set_text("A háttérfolyamat leállt.");
+                        status.set_text(i18n::text(*language.borrow(), "worker_stopped"));
                         return glib::ControlFlow::Break;
                     }
                 }
@@ -472,10 +545,10 @@ fn build_ui(app: &Application, start_minimized: bool) {
     }
 
     #[cfg(windows)]
-    let tray = match platform::windows::create_tray() {
+    let tray = match platform::windows::create_tray(*language.borrow()) {
         Ok((tray, show_id, update_id, quit_id)) => Some((tray, show_id, update_id, quit_id)),
         Err(error) => {
-            status.set_text(&error);
+            status.set_text(&i18n::status(*language.borrow(), &error));
             None
         }
     };
@@ -498,11 +571,28 @@ fn build_ui(app: &Application, start_minimized: bool) {
 
     #[cfg(windows)]
     if let Some((tray_icon, show_id, update_id, quit_id)) = tray {
+        {
+            let tray_for_language = tray_icon.clone();
+            let status_for_language = status.clone();
+            let language = language.clone();
+            language_combo.connect_changed(move |combo| {
+                if let Some(code) = combo.active_id() {
+                    let selected = i18n::Language::from_code(code.as_str());
+                    if let Err(error) =
+                        platform::windows::set_tray_language(&tray_for_language, selected)
+                    {
+                        status_for_language.set_text(&i18n::status(selected, &error));
+                    }
+                    *language.borrow_mut() = selected;
+                }
+            });
+        }
         let window_for_tray = window.clone();
         let app_for_tray = app.clone();
         let tx_for_tray = command_tx.clone();
         let tx_for_update = event_tx.clone();
         let status_for_tray = status.clone();
+        let language_for_tray = language.clone();
         glib::timeout_add_local(Duration::from_millis(100), move || {
             for event in tray_icon::menu::MenuEvent::receiver().try_iter() {
                 if event.id == show_id {
@@ -514,15 +604,19 @@ fn build_ui(app: &Application, start_minimized: bool) {
                         .modal(true)
                         .message_type(gtk::MessageType::Info)
                         .buttons(gtk::ButtonsType::YesNo)
-                        .text("Frissítés Chocolatey-val?")
-                        .secondary_text("A Chocolatey ellenőrzi és telepíti a legújabb verziót. A folyamathoz rendszergazdai jóváhagyás szükséges.")
+                        .text(i18n::text(*language_for_tray.borrow(), "update_title"))
+                        .secondary_text(i18n::text(*language_for_tray.borrow(), "update_body"))
                         .build();
                     let tx = tx_for_update.clone();
                     let status = status_for_tray.clone();
+                    let language_for_response = language_for_tray.clone();
                     dialog.connect_response(move |dialog, response| {
                         dialog.close();
                         if response == gtk::ResponseType::Yes {
-                            status.set_text("Chocolatey frissítés indítása…");
+                            status.set_text(i18n::text(
+                                *language_for_response.borrow(),
+                                "update_starting",
+                            ));
                             let tx = tx.clone();
                             thread::spawn(move || {
                                 let result = platform::windows::upgrade_with_chocolatey();
@@ -559,7 +653,7 @@ fn build_ui(app: &Application, start_minimized: bool) {
     }
 }
 
-fn refresh_ports(combo: &ComboBoxText) {
+fn refresh_ports(combo: &ComboBoxText, language: i18n::Language) {
     combo.remove_all();
     match serialport::available_ports() {
         Ok(mut ports) => {
@@ -572,7 +666,7 @@ fn refresh_ports(combo: &ComboBoxText) {
             }
         }
         Err(error) => {
-            combo.append_text(&format!("Portlista hiba: {error}"));
+            combo.append_text(&i18n::status(language, &format!("Portlista hiba: {error}")));
             combo.set_active(Some(0));
         }
     }

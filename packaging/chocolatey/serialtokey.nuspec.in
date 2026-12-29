@@ -10,8 +10,8 @@
     <packageSourceUrl>https://github.com/Pandorka132/SerialToKey/tree/main/packaging/chocolatey</packageSourceUrl>
     <licenseUrl>https://github.com/Pandorka132/SerialToKey/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
-    <description>Cross-platform serial barcode scanner to keyboard wedge. Windows installer with bundled GTK4 runtime.</description>
-    <summary>Serial barcode scanner to keyboard wedge</summary>
+    <description>Cross-platform serial barcode scanner to keyboard wedge with Hungarian and English UI. Windows installer with bundled GTK4 runtime.</description>
+    <summary>Serial barcode scanner to keyboard wedge (English and Hungarian UI)</summary>
     <tags>serial barcode scanner keyboard wedge datalogic</tags>
     <releaseNotes>https://github.com/Pandorka132/SerialToKey/releases/tag/v__VERSION__</releaseNotes>
   </metadata>
